@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from fetcher import DATA_FILE, exclude_players, load_players
+from fetcher import (
+    DATA_DIR,
+    exclude_players,
+    load_players,
+    resolve_data_selection,
+)
 from optimizer import EuroLeagueFantasyOptimizer
 
 
@@ -40,10 +45,17 @@ def build_parser():
         help="Total credits available. Prompts interactively when omitted."
     )
     parser.add_argument(
-        "--data", "--csv", dest="data", default=DATA_FILE,
+        "--data", "--csv", dest="data", default=None,
         help=(
-            "Path to the player/coach stats .csv or .xlsx file "
-            f"(--csv is a backwards-compatible alias; default: {DATA_FILE})."
+            "Path to a specific player/coach stats .csv or .xlsx file "
+            "(--csv is a backwards-compatible alias). Defaults to the latest week in data/."
+        ),
+    )
+    parser.add_argument(
+        "--week", type=int, default=None, metavar="N",
+        help=(
+            f"Use the archived stats file for week N from {DATA_DIR} "
+            "(defaults to the newest available week)."
         ),
     )
     parser.add_argument(
@@ -126,10 +138,17 @@ def main(argv=None):
     )
     args = build_parser().parse_args(argv)
 
-    # 1. Load Data (active players only, coaches already filtered out)
-    print("Loading player data...", flush=True)
+    # 1. Select and load data (active players only, coaches already filtered out)
     try:
-        players = load_players(args.data)
+        stats_file = resolve_data_selection(data=args.data, week=args.week)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error selecting data: {exc}")
+        return 1
+
+    week_tag = f" (week {stats_file.week})" if stats_file.week is not None else ""
+    print(f"Loading player data from {stats_file.display_path}{week_tag}...", flush=True)
+    try:
+        players = load_players(stats_file.path)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error loading data: {exc}")
         return 1

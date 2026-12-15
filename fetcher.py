@@ -1,11 +1,18 @@
 ﻿import logging
 import os
+import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
-DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "players_stats.xlsx")
+PROJECT_ROOT = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_ROOT / "data"
+_STATS_FILENAME_RE = re.compile(
+    r"^players?_stats(?:_(?:week|w)_?(\d+))?\.(xlsx|csv)$",
+    re.IGNORECASE,
+)
 VALID_POSITIONS = ["Guard", "Forward", "Center"]
 COACH_POSITION = "Head Coach"
 COACH_BUCKETS = [
@@ -21,6 +28,102 @@ COACH_BUCKETS = [
 STALE_DAYS = 14
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class StatsFile:
+    path: Path
+    week: int | None = None
+
+    @property
+    def label(self):
+        if self.week is None:
+            return self.path.name
+        return f"Week {self.week} — {self.path.name}"
+
+    @property
+    def display_path(self):
+        try:
+            return str(self.path.resolve().relative_to(PROJECT_ROOT))
+        except ValueError:
+            return str(self.path)
+
+
+def week_from_filename(filename):
+    """Return the week number encoded in a stats filename, or None."""
+    match = _STATS_FILENAME_RE.match(Path(filename).name)
+    if match and match.group(1):
+        return int(match.group(1))
+    return None
+
+
+def discover_stats_files(data_dir=DATA_DIR):
+    """
+    List archived stats files, newest week first.
+
+    Numbered week files are sorted by descending week number (with .xlsx
+    preferred over .csv when a week has both), followed by unnumbered legacy
+    files. Non-matching files are ignored.
+    """
+    directory = Path(data_dir)
+    if not directory.is_dir():
+        return []
+
+    files = []
+    for path in directory.iterdir():
+        if not path.is_file():
+            continue
+        if not _STATS_FILENAME_RE.match(path.name):
+            continue
+        files.append(StatsFile(path=path, week=week_from_filename(path.name)))
+
+    files.sort(
+        key=lambda f: (
+            f.week is None,
+            -(f.week or 0),
+            0 if f.path.suffix.lower() == ".xlsx" else 1,
+            f.path.name.lower(),
+        )
+    )
+    return files
+
+
+def resolve_data_file(week=None, data_dir=DATA_DIR):
+    """Pick a stats file: the requested week, or the latest available week."""
+    files = discover_stats_files(data_dir)
+    if not files:
+        raise FileNotFoundError(
+            f"No stats files found in {data_dir}. "
+            "Add a file like players_stats_w17.xlsx."
+        )
+
+    if week is not None:
+        matches = [f for f in files if f.week == week]
+        if not matches:
+            weeks = sorted({f.week for f in files if f.week is not None})
+            available = ", ".join(str(w) for w in weeks) if weeks else "none"
+            raise FileNotFoundError(
+                f"No stats file found for week {week} in {data_dir}. "
+                f"Available weeks: {available}."
+            )
+        return matches[0]
+
+    numbered = [f for f in files if f.week is not None]
+    if numbered:
+        return numbered[0]
+    return files[0]
+
+
+def resolve_data_selection(data=None, week=None, data_dir=DATA_DIR):
+    """Resolve CLI/UI data selection: explicit file, requested week, or latest."""
+    if data is not None and week is not None:
+        raise ValueError("Specify either a data file or a week, not both.")
+    if data is not None:
+        path = Path(data)
+        if not path.exists():
+            raise FileNotFoundError(f"Could not find {path}")
+        return StatsFile(path=path, week=week_from_filename(path.name))
+    return resolve_data_file(week=week, data_dir=data_dir)
 
 
 def _warn_if_stale(filepath, stale_days):
@@ -63,13 +166,16 @@ def _active_mask(series):
     return (numeric == 1) | truthy
 
 
-def load_players(filepath=DATA_FILE, stale_days=STALE_DAYS):
+def load_players(filepath=None, stale_days=STALE_DAYS):
     """
     Loads, validates and cleans the player stats CSV or XLSX file.
 
+    When filepath is omitted, the latest week in data/ is used.
     Expected columns: ID, Name, Surname, Active, Position, Team, FPT, Quotation (+ other stats).
     Returns a DataFrame with only active players in valid positions (coaches etc. are dropped).
     """
+    if filepath is None:
+        filepath = resolve_data_file().path
     df = _read_raw_table(filepath, stale_days)
 
     required_cols = ["ID", "Name", "Surname", "Active", "Position", "Team", "FPT", "Quotation"]
@@ -127,16 +233,19 @@ def load_players(filepath=DATA_FILE, stale_days=STALE_DAYS):
     ].reset_index(drop=True)
 
 
-def load_coaches(filepath=DATA_FILE, stale_days=STALE_DAYS):
+def load_coaches(filepath=None, stale_days=STALE_DAYS):
     """
     Loads, validates and cleans the head-coach rows of the stats CSV or XLSX file.
 
+    When filepath is omitted, the latest week in data/ is used.
     Expected columns: Name, Surname, Active, Position, Team, FPT, Quotation, Plus and
     the eight margin buckets (Win/Loss 1-10, 11-20, 20, ot).
 
     Returns one row per active head coach with columns:
     Full Name, Team, FPT, Quotation, Plus and the eight margin-bucket frequencies.
     """
+    if filepath is None:
+        filepath = resolve_data_file().path
     required_cols = [
         "Name", "Surname", "Active", "Position", "Team", "FPT", "Quotation", "Plus",
         *COACH_BUCKETS,

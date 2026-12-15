@@ -21,7 +21,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from fetcher import COACH_BUCKETS, DATA_FILE, load_coaches_csv
+from fetcher import (
+    COACH_BUCKETS,
+    DATA_DIR,
+    load_coaches,
+    resolve_data_selection,
+)
 
 COACH_POINTS = {
     "Win 1-10": 10.0,
@@ -261,7 +266,18 @@ def _build_parser():
         description="Head-coach matchup predictor and overall-quality report."
     )
     parser.add_argument(
-        "--csv", default=DATA_FILE, help=f"Path to the stats CSV (default: {DATA_FILE})."
+        "--data", "--csv", dest="data", default=None,
+        help=(
+            "Path to a specific stats .csv or .xlsx file (--csv is a legacy alias). "
+            "Defaults to the latest week in data/."
+        ),
+    )
+    parser.add_argument(
+        "--week", type=int, default=None, metavar="N",
+        help=(
+            f"Use the archived stats file for week N from {DATA_DIR} "
+            "(defaults to the newest available week)."
+        ),
     )
     parser.add_argument(
         "--sigma", type=float, default=None,
@@ -293,7 +309,8 @@ def main(argv=None):
     args = _build_parser().parse_args(argv)
 
     try:
-        coaches = load_coaches_csv(args.csv)
+        stats_file = resolve_data_selection(data=args.data, week=args.week)
+        coaches = load_coaches(stats_file.path)
         selector = CoachSelector(coaches, league_sigma=args.sigma)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}")

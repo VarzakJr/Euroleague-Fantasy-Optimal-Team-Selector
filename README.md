@@ -36,9 +36,23 @@ python -m pip install -r requirements-dev.txt
 
 ## 4. Check the data file
 
-The app reads `players_stats.xlsx` from the project root by default (or any
-`.csv` / `.xlsx` path passed with `--data` or `--csv`). The raw Excel file
-downloaded from EuroLeague works directly; no manual conversion to CSV is needed.
+Weekly stats files are archived in the `data/` folder:
+
+```text
+data/
+  players_stats_w16.xlsx
+  players_stats_week_11.csv
+  players_stats_week_9.xlsx
+  players_stats_week_9.csv
+  ...
+```
+
+The app and CLI automatically use the **highest week number** found there (with
+the current files, `players_stats_w16.xlsx`). Older weeks stay in the repo as a
+record and can still be selected from the app sidebar or with `python main.py --week N`.
+An explicit `.csv` / `.xlsx` path can be passed with `--data` or `--csv`. The raw
+Excel file downloaded from EuroLeague works directly; no manual conversion to
+CSV is needed.
 
 Expected columns:
 
@@ -111,7 +125,8 @@ python main.py --help
 | Option | Description | Default |
 | --- | --- | --- |
 | `-b`, `--budget` | Total credits available | prompts interactively |
-| `--data` (`--csv` alias) | Path to the player/coach `.csv` or `.xlsx` file | `players_stats.xlsx` |
+| `--week` | Use the archived stats file for week `N` from `data/` | latest week |
+| `--data` (`--csv` alias) | Path to a specific player/coach `.csv` or `.xlsx` file | latest week in `data/` |
 | `--max-per-team` | Max players from one club | `4` |
 | `--exclude` | Player ID or name to exclude (repeatable) | none |
 | `--top-n` | Number of alternative lineups to produce | `1` |
@@ -120,14 +135,16 @@ python main.py --help
 
 ### Examples
 
-Use a different data file:
+Use a different week or data file:
 
 ```powershell
+python main.py --budget 100 --week 16
 python main.py --budget 100 --data "C:\path\to\players_stats.xlsx"
 python main.py --budget 100 --data "C:\path\to\players_stats.csv"
 ```
 
-(`--csv` is still accepted as an alias for `--data`.)
+(`--csv` is still accepted as an alias for `--data`.) The selected file and week
+are printed when the optimizer starts.
 
 Exclude one or more players by ID or name:
 
@@ -233,7 +250,7 @@ python -m pytest -q
 Expected result:
 
 ```text
-28 passed
+33 passed
 ```
 
 ## 10. Deploy so friends can use it (Streamlit Community Cloud)
@@ -259,7 +276,7 @@ git push -u origin main
 ```
 
 `.gitignore` is already set up, so caches, virtualenvs and secrets are excluded.
-The bundled `players_stats.xlsx` **is** committed, because the app needs it.
+The archived weekly files in `data/` **are** committed, because the app needs them.
 
 ### Step 2 — Deploy on Streamlit Community Cloud
 
@@ -276,19 +293,24 @@ The bundled `players_stats.xlsx` **is** committed, because the app needs it.
 
 ### Updating the player data each week
 
-The app reads `players_stats.xlsx` from the repo. Download the new week's Excel
-file from EuroLeague, replace `players_stats.xlsx` with it (keep the `.xlsx`
-extension), then commit and push — no manual CSV conversion:
+The app reads the newest week in `data/`. Download the new week's Excel file
+from EuroLeague and save it in `data/` with a week number in the name, e.g.
+`data/players_stats_w17.xlsx`. Keep the old files — they remain as your archive.
+Then commit and push everything:
 
 ```powershell
-git add players_stats.xlsx
-git commit -m "Update player stats"
+git add data/
+git commit -m "Add week 17 player stats"
 git push
 ```
 
-Streamlit re-deploys automatically after each push.
+Streamlit re-deploys automatically and will select week 17 as the latest. Earlier
+weeks can still be chosen from the **Stats week** selector in the sidebar (or
+with `--week N` on the CLI). No manual CSV conversion is needed.
 
 > **Notes**
+> - Recognised names are `players_stats_w<N>.xlsx` / `.csv` and
+>   `players_stats_week_<N>.xlsx` / `.csv` (case-insensitive).
 > - Free apps sleep after a period of inactivity; the first visit wakes them up
 >   (it may take ~30 seconds).
 > - Friends can also upload their own `.csv` or `.xlsx` file in the sidebar, so
@@ -298,8 +320,11 @@ Streamlit re-deploys automatically after each push.
 
 ## 11. Troubleshooting
 
-**`Could not find players_stats.xlsx`**
-Make sure the stats file is in the project folder, or pass its full path with `--data` (or the legacy `--csv` alias).
+**`No stats files found in .../data`**
+Add a week file such as `data/players_stats_w17.xlsx`, or pass a specific file with `--data` (or the legacy `--csv` alias).
+
+**`No stats file found for week N`**
+Check the requested week number; the error message lists the weeks available in `data/`.
 
 **`budget too low. Minimum feasible cost is X credits`**
 The cheapest valid 10-player roster costs more than your budget. Increase `--budget` or loosen `--max-per-team`.

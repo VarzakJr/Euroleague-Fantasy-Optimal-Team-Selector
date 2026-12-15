@@ -14,7 +14,7 @@ import streamlit as st
 from coaches import COACH_POINTS, CoachSelector
 from fetcher import (
     COACH_BUCKETS,
-    DATA_FILE,
+    discover_stats_files,
     exclude_players,
     load_coaches,
     load_players,
@@ -62,20 +62,29 @@ def _load_uploaded(raw_bytes: bytes, filename: str, loader):
 
 
 @st.cache_data(show_spinner=False)
-def load_default_players():
-    """Load and validate the bundled player file (cached across reruns)."""
-    return load_players(DATA_FILE)
+def _load_players_from_path(filepath: str, modified_ns: int):
+    return load_players(filepath)
+
+
+@st.cache_data(show_spinner=False)
+def _load_coaches_from_path(filepath: str, modified_ns: int):
+    return load_coaches(filepath)
+
+
+def load_selected_players(stats_file):
+    """Load the selected archive file; mtime in the cache key prevents stale data."""
+    path = Path(stats_file.path)
+    return _load_players_from_path(str(path), path.stat().st_mtime_ns)
+
+
+def load_selected_coaches(stats_file):
+    path = Path(stats_file.path)
+    return _load_coaches_from_path(str(path), path.stat().st_mtime_ns)
 
 
 @st.cache_data(show_spinner=False)
 def load_uploaded_players(raw_bytes: bytes, filename: str):
     return _load_uploaded(raw_bytes, filename, load_players)
-
-
-@st.cache_data(show_spinner=False)
-def load_default_coaches():
-    """Load and validate the bundled coach rows (cached across reruns)."""
-    return load_coaches(DATA_FILE)
 
 
 @st.cache_data(show_spinner=False)
@@ -121,11 +130,34 @@ st.caption(
 with st.sidebar:
     st.header("Settings")
 
+    available_stats = discover_stats_files()
+    selected_stats = None
+    if available_stats:
+        selected_stats = st.selectbox(
+            "Stats week",
+            options=available_stats,
+            index=0,
+            format_func=lambda f: f.label,
+            help="Archived stats files in the data/ folder, newest week first.",
+        )
+    else:
+        st.warning("No stats files found in the data/ folder.")
+
     uploaded = st.file_uploader(
-        "Stats file",
+        "Or upload a stats file",
         type=["csv", "xlsx"],
-        help="Upload a fresh .csv or .xlsx file, or leave empty to use the default file.",
+        help="Upload a fresh .csv or .xlsx file to override the selected week.",
     )
+
+    if uploaded is not None:
+        st.caption(f"Using uploaded file: `{uploaded.name}`")
+    elif selected_stats is not None:
+        week_tag = (
+            f"week {selected_stats.week}"
+            if selected_stats.week is not None
+            else "legacy"
+        )
+        st.caption(f"Using `{selected_stats.display_path}` ({week_tag})")
 
     st.divider()
 
@@ -172,8 +204,12 @@ if section == TEAM_SECTION:
         with st.spinner("Loading player data…"):
             if uploaded_bytes is not None:
                 players_raw = load_uploaded_players(uploaded_bytes, uploaded_name)
+            elif selected_stats is not None:
+                players_raw = load_selected_players(selected_stats)
             else:
-                players_raw = load_default_players()
+                raise FileNotFoundError(
+                    "No stats file selected. Upload a .csv or .xlsx file."
+                )
     except (FileNotFoundError, ValueError) as exc:
         st.error(f"**Could not load data:** {exc}")
         st.stop()
@@ -355,8 +391,12 @@ else:
         with st.spinner("Loading coach data…"):
             if uploaded_bytes is not None:
                 coaches_raw = load_uploaded_coaches(uploaded_bytes, uploaded_name)
+            elif selected_stats is not None:
+                coaches_raw = load_selected_coaches(selected_stats)
             else:
-                coaches_raw = load_default_coaches()
+                raise FileNotFoundError(
+                    "No stats file selected. Upload a .csv or .xlsx file."
+                )
     except (FileNotFoundError, ValueError) as exc:
         st.error(f"**Could not load coach data:** {exc}")
         st.stop()

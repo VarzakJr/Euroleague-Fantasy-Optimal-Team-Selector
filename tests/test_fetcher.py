@@ -4,10 +4,14 @@ import pytest
 from fetcher import (
     COACH_BUCKETS,
     COACH_POSITION,
+    discover_stats_files,
     exclude_players,
     load_coaches,
     load_players,
     load_players_csv,
+    resolve_data_file,
+    resolve_data_selection,
+    week_from_filename,
 )
 
 
@@ -160,3 +164,73 @@ def test_legacy_alias_loads_players_csv(tmp_path):
     players = load_players_csv(path)
 
     assert set(players["ID"]) == {1}
+
+
+def test_week_from_filename_accepts_known_patterns():
+    assert week_from_filename("players_stats_w16.xlsx") == 16
+    assert week_from_filename("player_stats_w17.xlsx") == 17
+    assert week_from_filename("players_stats_week_11.csv") == 11
+    assert week_from_filename("players_stats_week_9.xlsx") == 9
+    assert week_from_filename("players_stats.xlsx") is None
+    assert week_from_filename("random_stats_w16.xlsx") is None
+
+
+def test_discover_and_resolve_latest_week(tmp_path):
+    for name in [
+        "players_stats_week_9.csv",
+        "players_stats_week_9.xlsx",
+        "players_stats_week_11.csv",
+        "players_stats_w16.xlsx",
+        "players_stats.xlsx",
+        "players_stats.csv",
+        "notes.txt",
+    ]:
+        (tmp_path / name).write_bytes(b"placeholder")
+
+    files = discover_stats_files(tmp_path)
+
+    assert [f.week for f in files] == [16, 11, 9, 9, None, None]
+    assert files[0].path.name == "players_stats_w16.xlsx"
+    assert files[2].path.name == "players_stats_week_9.xlsx"
+    assert files[3].path.name == "players_stats_week_9.csv"
+
+    latest = resolve_data_file(data_dir=tmp_path)
+    assert latest.path.name == "players_stats_w16.xlsx"
+    assert latest.week == 16
+
+    week_9 = resolve_data_file(week=9, data_dir=tmp_path)
+    assert week_9.path.name == "players_stats_week_9.xlsx"
+    assert week_9.week == 9
+
+    week_11 = resolve_data_file(week=11, data_dir=tmp_path)
+    assert week_11.path.name == "players_stats_week_11.csv"
+
+
+def test_resolve_falls_back_to_legacy_file_when_no_numbered_weeks(tmp_path):
+    (tmp_path / "players_stats.csv").write_bytes(b"placeholder")
+
+    resolved = resolve_data_file(data_dir=tmp_path)
+
+    assert resolved.path.name == "players_stats.csv"
+    assert resolved.week is None
+
+
+def test_resolve_missing_week_or_directory_raises(tmp_path):
+    with pytest.raises(FileNotFoundError, match="No stats files found"):
+        resolve_data_file(data_dir=tmp_path)
+
+    (tmp_path / "players_stats_w16.xlsx").write_bytes(b"placeholder")
+    with pytest.raises(FileNotFoundError, match="Available weeks: 16"):
+        resolve_data_file(week=17, data_dir=tmp_path)
+
+
+def test_resolve_explicit_data_and_week_are_mutually_exclusive(tmp_path):
+    path = tmp_path / "custom.xlsx"
+    path.write_bytes(b"placeholder")
+
+    selection = resolve_data_selection(data=path)
+    assert selection.path == path
+    assert selection.week is None
+
+    with pytest.raises(ValueError, match="either a data file or a week"):
+        resolve_data_selection(data=path, week=16, data_dir=tmp_path)
