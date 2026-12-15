@@ -36,7 +36,9 @@ python -m pip install -r requirements-dev.txt
 
 ## 4. Check the data file
 
-The app reads `players_stats.csv` from the project root (or any path passed with `--csv`).
+The app reads `players_stats.xlsx` from the project root by default (or any
+`.csv` / `.xlsx` path passed with `--data` or `--csv`). The raw Excel file
+downloaded from EuroLeague works directly; no manual conversion to CSV is needed.
 
 Expected columns:
 
@@ -50,7 +52,7 @@ buckets (`Win 1-10`, `Win 11-20`, `Win 20`, `Win ot`, `Loss 1-10`,
 
 The player loader automatically:
 
-- Keeps only `Active = 1` and `Position` in `Guard`, `Forward`, `Center`
+- Keeps only active rows (`Active = 1`, `TRUE`, etc.) with `Position` in `Guard`, `Forward`, `Center`
 - Drops footer rows, coaches, and rows with a missing/invalid `ID`
 - Drops rows with invalid `FPT` or `Quotation <= 0`
 - Warns when the file is older than 14 days
@@ -109,7 +111,7 @@ python main.py --help
 | Option | Description | Default |
 | --- | --- | --- |
 | `-b`, `--budget` | Total credits available | prompts interactively |
-| `--csv` | Path to the player CSV | `players_stats.csv` |
+| `--data` (`--csv` alias) | Path to the player/coach `.csv` or `.xlsx` file | `players_stats.xlsx` |
 | `--max-per-team` | Max players from one club | `4` |
 | `--exclude` | Player ID or name to exclude (repeatable) | none |
 | `--top-n` | Number of alternative lineups to produce | `1` |
@@ -121,8 +123,11 @@ python main.py --help
 Use a different data file:
 
 ```powershell
-python main.py --budget 100 --csv "C:\path\to\players_stats.csv"
+python main.py --budget 100 --data "C:\path\to\players_stats.xlsx"
+python main.py --budget 100 --data "C:\path\to\players_stats.csv"
 ```
+
+(`--csv` is still accepted as an alias for `--data`.)
 
 Exclude one or more players by ID or name:
 
@@ -172,7 +177,7 @@ Coach points come from the final margin, using the official scoring table:
 | Loss by 11-20 | -10 |
 | Loss by 20+ | -20 |
 
-The `Win 1-10`-style columns in the CSV are per-game frequencies, not points.
+The `Win 1-10`-style columns in the stats file are per-game frequencies, not points.
 The app turns each team's margin profile into a strength rating and predicts a
 margin for the next matchup with a league-wide spread of about 10 points. It
 assumes a neutral venue.
@@ -228,7 +233,7 @@ python -m pytest -q
 Expected result:
 
 ```text
-24 passed
+28 passed
 ```
 
 ## 10. Deploy so friends can use it (Streamlit Community Cloud)
@@ -254,7 +259,7 @@ git push -u origin main
 ```
 
 `.gitignore` is already set up, so caches, virtualenvs and secrets are excluded.
-The bundled `players_stats.csv` **is** committed, because the app needs it.
+The bundled `players_stats.xlsx` **is** committed, because the app needs it.
 
 ### Step 2 — Deploy on Streamlit Community Cloud
 
@@ -271,11 +276,12 @@ The bundled `players_stats.csv` **is** committed, because the app needs it.
 
 ### Updating the player data each week
 
-The app reads `players_stats.csv` from the repo. To refresh it, replace that file
-with the new week's data, then commit and push:
+The app reads `players_stats.xlsx` from the repo. Download the new week's Excel
+file from EuroLeague, replace `players_stats.xlsx` with it (keep the `.xlsx`
+extension), then commit and push — no manual CSV conversion:
 
 ```powershell
-git add players_stats.csv
+git add players_stats.xlsx
 git commit -m "Update player stats"
 git push
 ```
@@ -285,15 +291,15 @@ Streamlit re-deploys automatically after each push.
 > **Notes**
 > - Free apps sleep after a period of inactivity; the first visit wakes them up
 >   (it may take ~30 seconds).
-> - Friends can also upload their own CSV in the sidebar, so they can use a fresh
->   file without you pushing anything.
+> - Friends can also upload their own `.csv` or `.xlsx` file in the sidebar, so
+>   they can use fresh data without you pushing anything.
 > - Never put API keys or passwords in the repo. Use Streamlit "Secrets" instead
 >   (`.streamlit/secrets.toml` is gitignored); this app does not need any.
 
 ## 11. Troubleshooting
 
-**`Could not find players_stats.csv`**
-Make sure the CSV is in the project folder, or pass its full path with `--csv`.
+**`Could not find players_stats.xlsx`**
+Make sure the stats file is in the project folder, or pass its full path with `--data` (or the legacy `--csv` alias).
 
 **`budget too low. Minimum feasible cost is X credits`**
 The cheapest valid 10-player roster costs more than your budget. Increase `--budget` or loosen `--max-per-team`.
@@ -305,7 +311,10 @@ The data file has too few active players at that position (after exclusions). Ch
 The position and per-team constraints cannot be satisfied together. Try a larger `--max-per-team`.
 
 **`Warning: ... is N days old`**
-The CSV is older than 14 days. Download fresh data so prices and FPT reflect the current week.
+The stats file is older than 14 days. Download fresh data so prices and FPT reflect the current week.
+
+**`Unsupported file type`**
+Use a `.csv` or `.xlsx` file. Legacy `.xls` files should be saved as `.xlsx` first.
 
 **`Warning: --exclude 'X' matched no players`**
 The ID or name did not match anyone. Check spelling or use the numeric player ID.

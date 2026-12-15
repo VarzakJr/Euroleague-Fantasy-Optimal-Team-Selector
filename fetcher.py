@@ -1,10 +1,11 @@
 ﻿import logging
 import os
 import time
+from pathlib import Path
 
 import pandas as pd
 
-DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "players_stats.csv")
+DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "players_stats.xlsx")
 VALID_POSITIONS = ["Guard", "Forward", "Center"]
 COACH_POSITION = "Head Coach"
 COACH_BUCKETS = [
@@ -33,26 +34,43 @@ def _warn_if_stale(filepath, stale_days):
         )
 
 
-def _read_raw_csv(filepath, stale_days):
-    """Read the raw CSV, strip column names and drop fully empty rows."""
+def _read_raw_table(filepath, stale_days):
+    """Read a raw CSV or XLSX stats file, strip column names and drop empty rows."""
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"Could not find {filepath}")
 
     _warn_if_stale(filepath, stale_days)
 
-    df = pd.read_csv(filepath)
+    suffix = Path(filepath).suffix.lower()
+    if suffix == ".csv":
+        df = pd.read_csv(filepath)
+    elif suffix == ".xlsx":
+        df = pd.read_excel(filepath, engine="openpyxl")
+    else:
+        raise ValueError(
+            f"Unsupported file type '{suffix or '(none)'}' in {filepath}. "
+            "Use a .csv or .xlsx file (for legacy .xls files, save as .xlsx first)."
+        )
+
     df.columns = [str(c).strip() for c in df.columns]
     return df.dropna(how="all")
 
 
-def load_players_csv(filepath=DATA_FILE, stale_days=STALE_DAYS):
+def _active_mask(series):
+    """Treat numeric 1 and common truthy spreadsheet values as active."""
+    numeric = pd.to_numeric(series, errors="coerce")
+    truthy = series.astype(str).str.strip().str.lower().isin({"true", "yes", "y"})
+    return (numeric == 1) | truthy
+
+
+def load_players(filepath=DATA_FILE, stale_days=STALE_DAYS):
     """
-    Loads, validates and cleans the player stats CSV.
+    Loads, validates and cleans the player stats CSV or XLSX file.
 
     Expected columns: ID, Name, Surname, Active, Position, Team, FPT, Quotation (+ other stats).
     Returns a DataFrame with only active players in valid positions (coaches etc. are dropped).
     """
-    df = _read_raw_csv(filepath, stale_days)
+    df = _read_raw_table(filepath, stale_days)
 
     required_cols = ["ID", "Name", "Surname", "Active", "Position", "Team", "FPT", "Quotation"]
     missing = [c for c in required_cols if c not in df.columns]
@@ -61,7 +79,7 @@ def load_players_csv(filepath=DATA_FILE, stale_days=STALE_DAYS):
 
     df["Position"] = df["Position"].astype(str).str.strip().str.capitalize()
 
-    active_mask = pd.to_numeric(df["Active"], errors="coerce") == 1
+    active_mask = _active_mask(df["Active"])
     position_mask = df["Position"].isin(VALID_POSITIONS)
     players_df = df[active_mask & position_mask].copy()
     if players_df.empty:
@@ -109,9 +127,9 @@ def load_players_csv(filepath=DATA_FILE, stale_days=STALE_DAYS):
     ].reset_index(drop=True)
 
 
-def load_coaches_csv(filepath=DATA_FILE, stale_days=STALE_DAYS):
+def load_coaches(filepath=DATA_FILE, stale_days=STALE_DAYS):
     """
-    Loads, validates and cleans the head-coach rows of the stats CSV.
+    Loads, validates and cleans the head-coach rows of the stats CSV or XLSX file.
 
     Expected columns: Name, Surname, Active, Position, Team, FPT, Quotation, Plus and
     the eight margin buckets (Win/Loss 1-10, 11-20, 20, ot).
@@ -123,14 +141,14 @@ def load_coaches_csv(filepath=DATA_FILE, stale_days=STALE_DAYS):
         "Name", "Surname", "Active", "Position", "Team", "FPT", "Quotation", "Plus",
         *COACH_BUCKETS,
     ]
-    df = _read_raw_csv(filepath, stale_days)
+    df = _read_raw_table(filepath, stale_days)
 
     missing = [c for c in required_cols if c not in df.columns]
     if missing:
         raise ValueError(f"Missing expected coach columns in {filepath}: {missing}")
 
     position = df["Position"].astype(str).str.strip().str.lower()
-    active_mask = pd.to_numeric(df["Active"], errors="coerce") == 1
+    active_mask = _active_mask(df["Active"])
     coaches = df[active_mask & (position == COACH_POSITION.lower())].copy()
     if coaches.empty:
         raise ValueError(f"No active head coaches found in {filepath}")
@@ -192,3 +210,8 @@ def exclude_players(players_df, tokens):
             unmatched.append(token)
 
     return players_df[~excluded_mask].copy(), matched, unmatched
+
+
+# Backwards-compatible names (both loaders accept .csv and .xlsx).
+load_players_csv = load_players
+load_coaches_csv = load_coaches

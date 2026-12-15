@@ -6,6 +6,7 @@ Launch with:  streamlit run app.py
 
 import math
 import tempfile
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -15,8 +16,8 @@ from fetcher import (
     COACH_BUCKETS,
     DATA_FILE,
     exclude_players,
-    load_coaches_csv,
-    load_players_csv,
+    load_coaches,
+    load_players,
 )
 from optimizer import EuroLeagueFantasyOptimizer
 
@@ -47,34 +48,39 @@ def sort_lineup(lineup):
     )
 
 
-def _load_uploaded(raw_bytes: bytes, loader):
+def _load_uploaded(raw_bytes: bytes, filename: str, loader):
     """Write uploaded bytes to a temp file, then load through the normal pipeline."""
-    with tempfile.NamedTemporaryFile(suffix=".csv", delete=False, mode="wb") as f:
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in {".csv", ".xlsx"}:
+        raise ValueError(
+            f"Unsupported file type '{suffix or '(none)'}'. Upload a .csv or .xlsx file."
+        )
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, mode="wb") as f:
         f.write(raw_bytes)
         tmp = f.name
     return loader(tmp, stale_days=999_999)
 
 
 @st.cache_data(show_spinner=False)
-def load_default_csv():
-    """Load and validate the bundled player CSV (cached across reruns)."""
-    return load_players_csv(DATA_FILE)
+def load_default_players():
+    """Load and validate the bundled player file (cached across reruns)."""
+    return load_players(DATA_FILE)
 
 
 @st.cache_data(show_spinner=False)
-def load_uploaded_csv(raw_bytes: bytes):
-    return _load_uploaded(raw_bytes, load_players_csv)
+def load_uploaded_players(raw_bytes: bytes, filename: str):
+    return _load_uploaded(raw_bytes, filename, load_players)
 
 
 @st.cache_data(show_spinner=False)
 def load_default_coaches():
     """Load and validate the bundled coach rows (cached across reruns)."""
-    return load_coaches_csv(DATA_FILE)
+    return load_coaches(DATA_FILE)
 
 
 @st.cache_data(show_spinner=False)
-def load_uploaded_coaches(raw_bytes: bytes):
-    return _load_uploaded(raw_bytes, load_coaches_csv)
+def load_uploaded_coaches(raw_bytes: bytes, filename: str):
+    return _load_uploaded(raw_bytes, filename, load_coaches)
 
 
 LINEUP_COL_CONFIG = {
@@ -116,9 +122,9 @@ with st.sidebar:
     st.header("Settings")
 
     uploaded = st.file_uploader(
-        "Stats CSV",
-        type=["csv"],
-        help="Upload a fresh CSV, or leave empty to use the default file.",
+        "Stats file",
+        type=["csv", "xlsx"],
+        help="Upload a fresh .csv or .xlsx file, or leave empty to use the default file.",
     )
 
     st.divider()
@@ -130,6 +136,7 @@ with st.sidebar:
     )
 
 uploaded_bytes = uploaded.getvalue() if uploaded is not None else None
+uploaded_name = uploaded.name if uploaded is not None else None
 
 # ---------------------------------------------------------------------------
 # Team optimizer
@@ -164,9 +171,9 @@ if section == TEAM_SECTION:
     try:
         with st.spinner("Loading player data…"):
             if uploaded_bytes is not None:
-                players_raw = load_uploaded_csv(uploaded_bytes)
+                players_raw = load_uploaded_players(uploaded_bytes, uploaded_name)
             else:
-                players_raw = load_default_csv()
+                players_raw = load_default_players()
     except (FileNotFoundError, ValueError) as exc:
         st.error(f"**Could not load data:** {exc}")
         st.stop()
@@ -347,7 +354,7 @@ else:
     try:
         with st.spinner("Loading coach data…"):
             if uploaded_bytes is not None:
-                coaches_raw = load_uploaded_coaches(uploaded_bytes)
+                coaches_raw = load_uploaded_coaches(uploaded_bytes, uploaded_name)
             else:
                 coaches_raw = load_default_coaches()
     except (FileNotFoundError, ValueError) as exc:

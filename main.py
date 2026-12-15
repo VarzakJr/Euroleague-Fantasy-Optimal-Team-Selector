@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from fetcher import DATA_FILE, exclude_players, load_players_csv
+from fetcher import DATA_FILE, exclude_players, load_players
 from optimizer import EuroLeagueFantasyOptimizer
 
 
@@ -40,8 +40,11 @@ def build_parser():
         help="Total credits available. Prompts interactively when omitted."
     )
     parser.add_argument(
-        "--csv", default=DATA_FILE,
-        help=f"Path to the player stats CSV (default: {DATA_FILE})."
+        "--data", "--csv", dest="data", default=DATA_FILE,
+        help=(
+            "Path to the player/coach stats .csv or .xlsx file "
+            f"(--csv is a backwards-compatible alias; default: {DATA_FILE})."
+        ),
     )
     parser.add_argument(
         "--max-per-team", type=int, default=4,
@@ -126,7 +129,7 @@ def main(argv=None):
     # 1. Load Data (active players only, coaches already filtered out)
     print("Loading player data...", flush=True)
     try:
-        players = load_players_csv(args.csv)
+        players = load_players(args.data)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error loading data: {exc}")
         return 1
