@@ -13,6 +13,7 @@ from optimizer import EuroLeagueFantasyOptimizer
 
 REQUIRED = {'Guard': 4, 'Forward': 4, 'Center': 2}
 POSITION_ORDER = {'Guard': 0, 'Forward': 1, 'Center': 2}
+ROLE_ORDER = {'Captain': 0, 'Starter': 1, 'Sixth Man': 2, 'Bench': 3}
 
 
 def get_budget():
@@ -66,12 +67,15 @@ def build_parser():
 
 
 def sort_lineup(lineup):
-    """Sort a lineup by position (Guard → Forward → Center), then FPT descending."""
+    """Sort by role (Captain → Starter → Sixth Man → Bench), then position, then FPT."""
     return (
         lineup
-        .assign(_pos_order=lineup['Position'].map(POSITION_ORDER))
-        .sort_values(['_pos_order', 'FPT'], ascending=[True, False])
-        .drop(columns='_pos_order')
+        .assign(
+            _role_order=lineup['Role'].map(ROLE_ORDER),
+            _pos_order=lineup['Position'].map(POSITION_ORDER),
+        )
+        .sort_values(['_role_order', '_pos_order', 'FPT'], ascending=[True, True, False])
+        .drop(columns=['_role_order', '_pos_order'])
     )
 
 
@@ -191,7 +195,10 @@ def main(argv=None):
         print(f"(found {len(lineups)} of {top_n} requested lineups)")
 
     # 5. Display Results
-    display_cols = ['Full Name', 'Position', 'Team', 'FPT', 'Quotation', 'Value per Credit']
+    display_cols = [
+        'Full Name', 'Position', 'Team', 'Role', 'Multiplier',
+        'FPT', 'Effective FPT', 'Quotation', 'Value per Credit',
+    ]
     best_fpt = lineups[0][1]
 
     for rank, (lineup, total_fpt) in enumerate(lineups, 1):
@@ -199,7 +206,7 @@ def main(argv=None):
 
         print("\n" + "=" * 50)
         if len(lineups) == 1:
-            print("OPTIMAL LINEUP (Max FPT)")
+            print("OPTIMAL LINEUP (Max Effective FPT)")
         else:
             tag = "Best" if rank == 1 else f"\u2212{best_fpt - total_fpt:.2f} FPT"
             print(f"LINEUP {rank} OF {len(lineups)}  ({tag})")
@@ -209,7 +216,7 @@ def main(argv=None):
 
         total_cost = lineup['Quotation'].sum()
         print("-" * 50)
-        print(f"Total FPT Score    : {total_fpt:.2f}")
+        print(f"Total Effective FPT: {total_fpt:.2f}")
         print(f"Total Credits Used : {total_cost:.1f} / {budget:.1f}")
         print(f"Lineup value       : {total_fpt / total_cost:.2f} FPT per credit")
 

@@ -72,6 +72,20 @@ switch in the sidebar to choose between the **Team optimizer** (budget, per-team
 limit, number of lineups, exclusions, downloadable results) and the **Head
 coach** matchup tools.
 
+The optimizer fills all 10 roster spots and assigns roles for maximum effective
+score:
+
+| Role | Count | Points multiplier |
+| --- | --- | --- |
+| Captain (must be in the starting five) | 1 | 2× |
+| Starter (non-captain) | 4 | 1× |
+| Sixth man | 1 | 1× |
+| Bench | 4 | 0.5× |
+
+The starting five automatically uses the best legal formation among 2-2-1,
+1-2-2, 2-1-2, 1-3-1 and 3-1-1 (guards-forwards-centers). Roles are optimized
+together with the roster, not chosen afterwards.
+
 ## 6. Run the optimizer (CLI)
 
 ### Interactive (prompts for budget)
@@ -185,20 +199,25 @@ python coaches.py rank KBA
 
 ```text
 ==================================================
-OPTIMAL LINEUP (Max FPT)
+OPTIMAL LINEUP (Max Effective FPT)
 ==================================================
-          Full Name Position Team  FPT  Quotation  Value per Credit
-      Elijah Bryant    Guard  HTA 25.8       17.4          1.482759
-      ...
+             Full Name Position Team      Role  Multiplier  FPT  Effective FPT  Quotation  Value per Credit
+        Sasha Vezenkov  Forward  OLY   Captain         2.0 24.9          49.80       19.2          1.296875
+          Jean Montero    Guard  OLY   Starter         1.0 22.2          22.20       14.2          1.563380
+                     ...
+          Andres Feliz    Guard  RMB Sixth Man         1.0 15.9          15.90        9.7          1.639175
+         Ousmane Diop   Center  MIL     Bench         0.5  8.0           4.00        4.8          1.666667
 --------------------------------------------------
-Total FPT Score    : 178.00
+Total Effective FPT: 166.55
 Total Credits Used : 99.4 / 100.0
-Lineup value       : 1.79 FPT per credit
+Lineup value       : 1.68 FPT per credit
 ```
 
-- `FPT` is the projected fantasy score used by the optimizer.
-- `Value per Credit` is `FPT / Quotation`.
+- `FPT` is the raw projected fantasy score; `Effective FPT` is `FPT × Multiplier`.
+- `Total Effective FPT` is the sum of `Effective FPT` and is what the optimizer maximizes.
+- `Value per Credit` is raw `FPT / Quotation`.
 - The roster is always exactly **4 Guards, 4 Forwards, 2 Centers**.
+- Top-N lineups always have distinct 10-player rosters, with roles re-optimized for each.
 
 ## 9. Run the tests
 
@@ -209,7 +228,7 @@ python -m pytest -q
 Expected result:
 
 ```text
-22 passed
+24 passed
 ```
 
 ## 10. Deploy so friends can use it (Streamlit Community Cloud)

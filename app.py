@@ -24,6 +24,7 @@ from optimizer import EuroLeagueFantasyOptimizer
 # Constants
 # ---------------------------------------------------------------------------
 POSITION_ORDER = {"Guard": 0, "Forward": 1, "Center": 2}
+ROLE_ORDER = {"Captain": 0, "Starter": 1, "Sixth Man": 2, "Bench": 3}
 REQUIRED = {"Guard": 4, "Forward": 4, "Center": 2}
 POS_EMOJI = {"Guard": "🏃", "Forward": "💪", "Center": "🗼"}
 
@@ -35,11 +36,14 @@ COACH_SECTION = "🧑‍🏫 Head coach"
 # ---------------------------------------------------------------------------
 
 def sort_lineup(lineup):
-    """Sort by position (Guard → Forward → Center), then FPT descending."""
+    """Sort by role (Captain → Starter → Sixth Man → Bench), then position, then FPT."""
     return (
-        lineup.assign(_pos=lineup["Position"].map(POSITION_ORDER))
-        .sort_values(["_pos", "FPT"], ascending=[True, False])
-        .drop(columns="_pos")
+        lineup.assign(
+            _role=lineup["Role"].map(ROLE_ORDER),
+            _pos=lineup["Position"].map(POSITION_ORDER),
+        )
+        .sort_values(["_role", "_pos", "FPT"], ascending=[True, True, False])
+        .drop(columns=["_role", "_pos"])
     )
 
 
@@ -75,10 +79,15 @@ def load_uploaded_coaches(raw_bytes: bytes):
 
 LINEUP_COL_CONFIG = {
     "FPT": st.column_config.NumberColumn(format="%.1f"),
+    "Effective FPT": st.column_config.NumberColumn(format="%.1f"),
+    "Multiplier": st.column_config.NumberColumn(format="%.1f×"),
     "Quotation": st.column_config.NumberColumn("Cost", format="%.1f"),
     "Value per Credit": st.column_config.NumberColumn("Value / Credit", format="%.2f"),
 }
-DISPLAY_COLS = ["Full Name", "Position", "Team", "FPT", "Quotation", "Value per Credit"]
+DISPLAY_COLS = [
+    "Full Name", "Position", "Team", "Role", "Multiplier",
+    "FPT", "Effective FPT", "Quotation", "Value per Credit",
+]
 
 COACH_TABLE_CONFIG = {
     "Quotation": st.column_config.NumberColumn("Cost", format="%.1f"),
@@ -149,7 +158,7 @@ if section == TEAM_SECTION:
             min_value=1,
             max_value=10,
             value=1,
-            help="Generate multiple alternative lineups ranked by total FPT.",
+            help="Generate multiple alternative lineups ranked by effective FPT.",
         )
 
     try:
@@ -279,10 +288,23 @@ if section == TEAM_SECTION:
                     if rank > 1:
                         st.caption(f"−{diff:.2f} FPT vs. best")
 
+                captain = lineup.loc[lineup["Role"] == "Captain", "Full Name"].iloc[0]
+                sixth_man = lineup.loc[lineup["Role"] == "Sixth Man", "Full Name"].iloc[0]
+                starters = lineup[lineup["Role"].isin(["Captain", "Starter"])]
+                formation = "-".join(
+                    str(int((starters["Position"] == pos).sum()))
+                    for pos in ("Guard", "Forward", "Center")
+                )
+
                 m1, m2, m3 = st.columns(3)
-                m1.metric("Total FPT", f"{total_fpt:.1f}")
+                m1.metric("Total Effective FPT", f"{total_fpt:.1f}")
                 m2.metric("Credits Used", f"{total_cost:.1f} / {solve_budget:.1f}")
                 m3.metric("Value", f"{total_fpt / total_cost:.2f} FPT / credit")
+
+                st.caption(
+                    f"Captain: **{captain}** (2×) · Sixth man: **{sixth_man}** (1×) · "
+                    f"Formation: **{formation}** · Bench: 0.5×"
+                )
 
                 st.dataframe(
                     lineup[DISPLAY_COLS],
